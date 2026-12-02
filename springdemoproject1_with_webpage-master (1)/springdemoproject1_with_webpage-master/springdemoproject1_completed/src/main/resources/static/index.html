@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Course Registration</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Arial, sans-serif; background: #f3f6fb; color: #1f2937; }
+    header { background: #183b65; color: white; padding: 22px 7%; }
+    header h1 { margin: 0 0 6px; font-size: 26px; }
+    header p { margin: 0; color: #dbeafe; }
+    main { width: min(1050px, 92%); margin: 28px auto; }
+    .card { background: white; border-radius: 12px; padding: 22px; margin-bottom: 20px; box-shadow: 0 3px 14px #17255412; }
+    h2 { margin: 0 0 16px; font-size: 20px; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    input { width: 100%; padding: 11px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 14px; }
+    button { border: 0; border-radius: 7px; padding: 10px 15px; cursor: pointer; background: #2563eb; color: white; font-weight: 600; }
+    button:hover { opacity: .9; }
+    button.secondary { background: #64748b; }
+    button.danger { background: #dc2626; }
+    button.small { padding: 7px 10px; margin-right: 5px; }
+    .actions { display: flex; gap: 9px; margin-top: 14px; flex-wrap: wrap; }
+    .login-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+    label { display: block; font-size: 13px; color: #475569; margin-bottom: 6px; }
+    #message { margin-top: 12px; font-size: 14px; }
+    .success { color: #15803d; } .error { color: #b91c1c; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 12px 9px; border-bottom: 1px solid #e2e8f0; text-align: left; font-size: 14px; }
+    th { color: #475569; background: #f8fafc; }
+    .muted { color: #64748b; font-size: 13px; }
+    @media(max-width:700px) { .grid, .login-row { grid-template-columns: 1fr; } .table-wrap { overflow-x: auto; } }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Course Registration</h1>
+  <p>Manage courses — Add, View, Update and Delete</p>
+</header>
+<main>
+  <section class="card">
+    <h2>Login</h2>
+    <div class="login-row">
+      <div><label for="username">Username</label><input id="username" value="student" autocomplete="username"></div>
+      <div><label for="password">Password</label><input id="password" type="password" placeholder="Enter password" autocomplete="current-password"></div>
+      <button onclick="login()">Login</button>
+    </div>
+    <div class="actions"><button class="secondary" onclick="logout()">Logout</button></div>
+    <div id="message" class="muted">Login to access the course API. Demo username: student</div>
+  </section>
+
+  <section class="card">
+    <h2 id="formTitle">Add a Course</h2>
+    <div class="grid">
+      <div><label for="courseName">Course name</label><input id="courseName" placeholder="e.g. Java Programming"></div>
+      <div><label for="description">Description</label><input id="description" placeholder="Course description"></div>
+      <div><label for="duration">Duration (hours)</label><input id="duration" type="number" min="1" placeholder="e.g. 45"></div>
+    </div>
+    <div class="actions">
+      <button onclick="saveCourse()">Save Course</button>
+      <button class="secondary" onclick="clearForm()">Clear</button>
+      <button class="secondary" onclick="loadCourses()">Refresh Courses</button>
+    </div>
+    <p class="muted">To update a course, click Edit in the course table and then Save Course.</p>
+  </section>
+
+  <section class="card">
+    <h2>Registered Courses</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>ID</th><th>Course</th><th>Description</th><th>Duration</th><th>Actions</th></tr></thead>
+        <tbody id="courseRows"><tr><td colspan="5" class="muted">Please log in and refresh courses.</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script>
+  const api = "/api/courses";
+  let authHeader = "";
+  let editingId = null;
+  function showMessage(text, isError=false) {
+    const el = document.getElementById("message");
+    el.textContent = text;
+    el.className = isError ? "error" : "success";
+  }
+  function login() {
+    const u = document.getElementById("username").value.trim();
+    const p = document.getElementById("password").value;
+    authHeader = "Basic " + btoa(u + ":" + p);
+    loadCourses(true);
+  }
+  function logout() {
+    authHeader = "";
+    document.getElementById("password").value = "";
+    document.getElementById("courseRows").innerHTML =
+      '<tr><td colspan="5" class="muted">Please log in to view courses.</td></tr>';
+    showMessage("Logged out.");
+    clearForm();
+  }
+  async function request(url, options={}) {
+    if (!authHeader) throw new Error("Please log in first.");
+    const headers = {...(options.headers || {}), "Authorization": authHeader};
+    if (options.body) headers["Content-Type"] = "application/json";
+    const response = await fetch(url, {...options, headers});
+    if (response.status === 401) throw new Error("Login failed. Check your username and password.");
+    if (!response.ok && response.status !== 204) {
+      const detail = await response.text();
+      throw new Error("Request failed: " + response.status + " " + detail);
+    }
+    return response.status === 204 ? null : response.json();
+  }
+  async function loadCourses(fromLogin=false) {
+    try {
+      const courses = await request(api);
+      const rows = document.getElementById("courseRows");
+      if (!courses.length) {
+        rows.innerHTML = '<tr><td colspan="5" class="muted">No courses registered yet.</td></tr>';
+      } else {
+        rows.innerHTML = courses.map(c => `
+          <tr>
+            <td>${c.id}</td><td>${escapeHtml(c.courseName)}</td>
+            <td>${escapeHtml(c.description || "")}</td><td>${c.duration}</td>
+            <td>
+              <button class="small" onclick="editCourse(${c.id}, '${safeJs(c.courseName)}', '${safeJs(c.description || "")}', ${c.duration})">Edit</button>
+              <button class="small danger" onclick="deleteCourse(${c.id})">Delete</button>
+            </td>
+          </tr>`).join("");
+      }
+      showMessage(fromLogin ? "Login successful. Courses loaded." : "Course list refreshed.");
+    } catch (e) { showMessage(e.message, true); }
+  }
+  async function saveCourse() {
+    const course = {
+      courseName: document.getElementById("courseName").value.trim(),
+      description: document.getElementById("description").value.trim(),
+      duration: Number(document.getElementById("duration").value)
+    };
+    if (!course.courseName || !course.description || !course.duration || course.duration < 1) {
+      showMessage("Please enter course name, description and a valid duration.", true); return;
+    }
+    try {
+      const isUpdate = editingId !== null;
+      await request(isUpdate ? `${api}/${editingId}` : api, {
+        method: isUpdate ? "PUT" : "POST", body: JSON.stringify(course)
+      });
+      showMessage(isUpdate ? "Course updated successfully." : "Course added successfully.");
+      clearForm();
+      await loadCourses();
+    } catch (e) { showMessage(e.message, true); }
+  }
+  function editCourse(id, name, desc, duration) {
+    editingId = id;
+    document.getElementById("courseName").value = name;
+    document.getElementById("description").value = desc;
+    document.getElementById("duration").value = duration;
+    document.getElementById("formTitle").textContent = "Update Course (ID: " + id + ")";
+    window.scrollTo({top: 0, behavior: "smooth"});
+  }
+  async function deleteCourse(id) {
+    if (!confirm("Delete course ID " + id + "?")) return;
+    try {
+      await request(`${api}/${id}`, {method: "DELETE"});
+      showMessage("Course deleted successfully.");
+      await loadCourses();
+    } catch (e) { showMessage(e.message, true); }
+  }
+  function clearForm() {
+    editingId = null;
+    document.getElementById("courseName").value = "";
+    document.getElementById("description").value = "";
+    document.getElementById("duration").value = "";
+    document.getElementById("formTitle").textContent = "Add a Course";
+  }
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  }
+  function safeJs(s) { return String(s).replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\r?\n/g, " "); }
+</script>
+</body>
+</html>
